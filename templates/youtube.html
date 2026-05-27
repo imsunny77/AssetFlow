@@ -1,0 +1,208 @@
+{% extends "layout.html" %}
+{% block title %}YouTube — AssetFlow{% endblock %}
+
+{% block page_vars %}
+:root {
+  --accent: #ff4444;
+  --grad-a: #ff4444;
+  --grad-b: #ff9800;
+}
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1>YouTube Downloader</h1>
+  <p>Download videos &amp; audio in maximum quality</p>
+</div>
+
+<div class="card">
+  <div class="url-row">
+    <input id="url-input" type="text" placeholder="Paste YouTube URL here…" />
+    <button id="fetch-btn" onclick="fetchInfo()">Fetch</button>
+  </div>
+
+  <div class="preview" id="preview">
+    <div class="preview-inner">
+      <img id="thumb" class="thumb" src="" alt="thumbnail" />
+      <div class="meta">
+        <h2 id="vid-title"></h2>
+        <span id="meta-info"></span>
+      </div>
+    </div>
+
+    <div class="options">
+      <div class="seg">
+        <input type="radio" name="mode" id="m-video" value="video" checked />
+        <label for="m-video">Video</label>
+        <input type="radio" name="mode" id="m-audio" value="audio" />
+        <label for="m-audio">Audio MP3</label>
+      </div>
+      <select id="quality-sel">
+        <option value="max">Max Quality</option>
+        <option value="1080">1080p</option>
+        <option value="720">720p</option>
+        <option value="480">480p</option>
+      </select>
+      <button id="dl-btn" onclick="startDownload()">Download</button>
+    </div>
+
+    <div class="prog-wrap" id="prog-wrap">
+      <div class="prog-bar-bg"><div class="prog-bar" id="prog-bar"></div></div>
+      <div class="prog-info">
+        <span id="prog-pct">0%</span>
+        <span id="prog-speed"></span>
+        <span id="prog-eta"></span>
+      </div>
+      <div class="status-msg" id="status-msg"></div>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="section-title">Downloaded Files</div>
+  <ul class="file-list" id="file-list"><li class="empty">No files yet</li></ul>
+  <button class="btn-ghost" style="margin-top:12px;font-size:0.78rem;padding:7px 14px;" onclick="loadFiles()">Refresh</button>
+</div>
+{% endblock %}
+
+{% block scripts %}
+let pollTimer = null;
+
+document.querySelectorAll('input[name=mode]').forEach(r => {
+  r.addEventListener('change', () => {
+    document.getElementById('quality-sel').style.display = r.value === 'audio' ? 'none' : '';
+  });
+});
+
+async function fetchInfo() {
+  const url = document.getElementById('url-input').value.trim();
+  if (!url) return;
+  const btn = document.getElementById('fetch-btn');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span>Fetching…';
+  document.getElementById('preview').style.display = 'none';
+  document.getElementById('prog-wrap').style.display = 'none';
+  document.getElementById('status-msg').textContent = '';
+
+  try {
+    const res = await fetch('/youtube/info', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url })
+    });
+    const data = await res.json();
+    if (data.error) { alert('Error: ' + data.error); return; }
+
+    document.getElementById('thumb').src = data.thumbnail;
+    document.getElementById('vid-title').textContent = data.title;
+    document.getElementById('meta-info').textContent =
+      [data.uploader, data.duration].filter(Boolean).join(' · ');
+
+    const sel = document.getElementById('quality-sel');
+    sel.innerHTML = '<option value="max">Max Quality</option>';
+    [1080, 720, 480, 360].forEach(h => {
+      if (data.heights.includes(h))
+        sel.innerHTML += `<option value="${h}">${h}p</option>`;
+    });
+
+    document.getElementById('preview').style.display = 'block';
+  } catch (e) {
+    alert('Failed to fetch info: ' + e);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Fetch';
+  }
+}
+
+async function startDownload() {
+  const url = document.getElementById('url-input').value.trim();
+  const mode = document.querySelector('input[name=mode]:checked').value;
+  const quality = document.getElementById('quality-sel').value;
+  const btn = document.getElementById('dl-btn');
+
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span>Starting…';
+  clearInterval(pollTimer);
+
+  const pw = document.getElementById('prog-wrap');
+  pw.style.display = 'block';
+  document.getElementById('prog-bar').style.width = '0%';
+  document.getElementById('prog-pct').textContent = '0%';
+  document.getElementById('prog-speed').textContent = '';
+  document.getElementById('prog-eta').textContent = '';
+  document.getElementById('status-msg').textContent = '';
+
+  try {
+    const res = await fetch('/youtube/download', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url, mode, quality })
+    });
+    const { id } = await res.json();
+    pollProgress(id, btn);
+  } catch (e) {
+    showStatus('err', 'Failed to start: ' + e);
+    btn.disabled = false;
+    btn.textContent = 'Download';
+  }
+}
+
+function pollProgress(id, btn) {
+  pollTimer = setInterval(async () => {
+    try {
+      const d = await (await fetch('/progress/' + id)).json();
+      const bar = document.getElementById('prog-bar');
+
+      if (d.status === 'downloading' || d.status === 'processing') {
+        bar.style.width = d.percent + '%';
+        document.getElementById('prog-pct').textContent = d.percent + '%';
+        document.getElementById('prog-speed').textContent = d.speed || '';
+        document.getElementById('prog-eta').textContent = d.eta ? 'ETA ' + d.eta : '';
+        if (d.status === 'processing')
+          document.getElementById('status-msg').innerHTML = '<span class="spinner"></span>Processing / merging…';
+      } else if (d.status === 'done') {
+        clearInterval(pollTimer);
+        bar.style.width = '100%';
+        document.getElementById('prog-pct').textContent = '100%';
+        document.getElementById('prog-speed').textContent = '';
+        document.getElementById('prog-eta').textContent = '';
+        showStatus('done', 'Download complete!');
+        btn.disabled = false;
+        btn.textContent = 'Download';
+        loadFiles();
+      } else if (d.status === 'error') {
+        clearInterval(pollTimer);
+        showStatus('err', 'Error: ' + (d.message || 'Unknown'));
+        btn.disabled = false;
+        btn.textContent = 'Download';
+      }
+    } catch (_) {}
+  }, 800);
+}
+
+function showStatus(type, msg) {
+  const el = document.getElementById('status-msg');
+  el.className = 'status-msg status-' + type;
+  el.textContent = msg;
+}
+
+async function loadFiles() {
+  const res = await fetch('/files/youtube');
+  const files = await res.json();
+  const ul = document.getElementById('file-list');
+  if (!files.length) { ul.innerHTML = '<li class="empty">No files yet</li>'; return; }
+  ul.innerHTML = files.map(f => `
+    <li>
+      <span class="fname" title="${f.name}">${f.name}</span>
+      <span class="fsize">${f.size} MB</span>
+      <a href="/downloads/youtube/${encodeURIComponent(f.name)}">Save</a>
+    </li>
+  `).join('');
+}
+
+document.getElementById('url-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter') fetchInfo();
+});
+
+loadFiles();
+{% endblock %}
