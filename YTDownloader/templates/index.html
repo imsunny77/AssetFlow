@@ -121,6 +121,22 @@
     .meta span {
       font-size: 0.82rem;
       color: var(--muted);
+      display: block;
+      margin-top: 2px;
+    }
+
+    /* Playlist badge */
+    .badge {
+      display: inline-block;
+      background: linear-gradient(135deg, #ff4444, #ff9800);
+      color: #fff;
+      font-size: 0.7rem;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      padding: 2px 8px;
+      border-radius: 99px;
+      margin-bottom: 6px;
+      text-transform: uppercase;
     }
 
     /* Options */
@@ -193,8 +209,15 @@
       font-size: 0.8rem;
       color: var(--muted);
     }
+    #track-info {
+      margin-top: 6px;
+      font-size: 0.8rem;
+      color: var(--muted);
+      font-weight: 600;
+      min-height: 18px;
+    }
     #status-msg {
-      margin-top: 10px;
+      margin-top: 6px;
       font-size: 0.9rem;
       font-weight: 600;
       min-height: 20px;
@@ -204,13 +227,12 @@
 
     /* Files */
     .section-title {
-      font-size: 1rem;
+      font-size: 0.8rem;
       font-weight: 700;
       margin-bottom: 14px;
       color: var(--muted);
       text-transform: uppercase;
       letter-spacing: 0.5px;
-      font-size: 0.8rem;
     }
     #file-list { list-style: none; }
     #file-list li {
@@ -227,7 +249,10 @@
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-      max-width: 420px;
+      max-width: 400px;
+    }
+    #file-list li .fname .folder-part {
+      color: var(--muted);
     }
     #file-list li .fsize { color: var(--muted); font-size: 0.78rem; margin: 0 12px; white-space: nowrap; }
     #file-list li a {
@@ -267,29 +292,30 @@
 
 <header>
   <h1>YT Downloader</h1>
-  <p>Download YouTube videos & audio in maximum quality</p>
+  <p>Download YouTube videos, audio, and full playlists</p>
 </header>
 
 <!-- Main card -->
 <div class="card">
   <div class="url-row">
-    <input id="url-input" type="text" placeholder="Paste YouTube URL here…" />
+    <input id="url-input" type="text" placeholder="Paste YouTube URL or playlist link…" />
     <button id="fetch-btn" onclick="fetchInfo()">Fetch</button>
   </div>
 
-  <!-- Video preview -->
+  <!-- Preview -->
   <div id="preview">
     <div class="preview-inner">
       <img id="thumb" class="thumb" src="" alt="thumbnail" />
       <div class="meta">
+        <div id="type-badge" class="badge" style="display:none">Playlist</div>
         <h2 id="title"></h2>
         <span id="meta-info"></span>
+        <span id="playlist-count" style="display:none"></span>
       </div>
     </div>
 
     <!-- Download options -->
     <div class="options">
-      <!-- Mode toggle -->
       <div class="seg">
         <input type="radio" name="mode" id="m-video" value="video" checked />
         <label for="m-video">Video</label>
@@ -297,7 +323,6 @@
         <label for="m-audio">Audio (MP3)</label>
       </div>
 
-      <!-- Quality selector (hidden for audio) -->
       <select id="quality-sel">
         <option value="max">Max Quality</option>
         <option value="1080">1080p</option>
@@ -316,6 +341,7 @@
         <span id="prog-speed"></span>
         <span id="prog-eta"></span>
       </div>
+      <div id="track-info"></div>
       <div id="status-msg"></div>
     </div>
   </div>
@@ -330,8 +356,8 @@
 
 <script>
   let pollTimer = null;
+  let currentIsPlaylist = false;
 
-  // hide quality select for audio mode
   document.querySelectorAll('input[name=mode]').forEach(r => {
     r.addEventListener('change', () => {
       document.getElementById('quality-sel').style.display =
@@ -348,6 +374,8 @@
     document.getElementById('preview').style.display = 'none';
     document.getElementById('prog-wrap').style.display = 'none';
     document.getElementById('status-msg').textContent = '';
+    document.getElementById('track-info').textContent = '';
+    currentIsPlaylist = false;
 
     try {
       const res = await fetch('/info', {
@@ -360,21 +388,41 @@
 
       document.getElementById('thumb').src = data.thumbnail;
       document.getElementById('title').textContent = data.title;
-      document.getElementById('meta-info').textContent =
-        [data.uploader, data.duration].filter(Boolean).join(' · ');
 
-      // populate quality
-      const sel = document.getElementById('quality-sel');
-      sel.innerHTML = '<option value="max">Max Quality</option>';
-      [1080,720,480,360].forEach(h => {
-        if (data.heights.includes(h)) {
-          sel.innerHTML += `<option value="${h}">${h}p</option>`;
-        }
-      });
+      if (data.type === 'playlist') {
+        currentIsPlaylist = true;
+        document.getElementById('type-badge').style.display = 'inline-block';
+        document.getElementById('meta-info').textContent = data.uploader || '';
+        const countEl = document.getElementById('playlist-count');
+        countEl.style.display = 'block';
+        countEl.textContent = `${data.count} track${data.count !== 1 ? 's' : ''} — saved to folder "${data.title}"`;
+
+        // Playlist quality is applied per-track; keep selector visible
+        const sel = document.getElementById('quality-sel');
+        sel.innerHTML = `
+          <option value="max">Max Quality</option>
+          <option value="1080">1080p</option>
+          <option value="720">720p</option>
+          <option value="480">480p</option>
+        `;
+      } else {
+        currentIsPlaylist = false;
+        document.getElementById('type-badge').style.display = 'none';
+        document.getElementById('playlist-count').style.display = 'none';
+        document.getElementById('meta-info').textContent =
+          [data.uploader, data.duration].filter(Boolean).join(' · ');
+
+        const sel = document.getElementById('quality-sel');
+        sel.innerHTML = '<option value="max">Max Quality</option>';
+        [1080, 720, 480, 360].forEach(h => {
+          if (data.heights.includes(h))
+            sel.innerHTML += `<option value="${h}">${h}p</option>`;
+        });
+      }
 
       document.getElementById('preview').style.display = 'block';
     } catch(e) {
-      alert('Failed to fetch video info: ' + e);
+      alert('Failed to fetch info: ' + e);
     } finally {
       btn.disabled = false;
       btn.textContent = 'Fetch';
@@ -396,6 +444,7 @@
     document.getElementById('prog-speed').textContent = '';
     document.getElementById('prog-eta').textContent = '';
     document.getElementById('status-msg').textContent = '';
+    document.getElementById('track-info').textContent = '';
 
     clearInterval(pollTimer);
 
@@ -403,7 +452,7 @@
       const res = await fetch('/download', {
         method: 'POST',
         headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({url, mode, quality})
+        body: JSON.stringify({url, mode, quality, is_playlist: currentIsPlaylist})
       });
       const {id} = await res.json();
       pollProgress(id, btn);
@@ -422,12 +471,24 @@
 
         const bar = document.getElementById('prog-bar');
         const pct = document.getElementById('prog-pct');
+        const trackInfo = document.getElementById('track-info');
 
         if (d.status === 'downloading' || d.status === 'processing') {
-          bar.style.width = d.percent + '%';
-          pct.textContent = d.percent + '%';
+          // For playlists compute overall progress across all tracks
+          let displayPct = d.percent;
+          if (d.total_tracks && d.total_tracks !== '?' && d.track) {
+            const overallPct = ((d.track - 1) / d.total_tracks + (d.percent / 100) / d.total_tracks) * 100;
+            displayPct = Math.round(overallPct * 10) / 10;
+            trackInfo.textContent = `Track ${d.track} of ${d.total_tracks}`;
+          } else {
+            trackInfo.textContent = '';
+          }
+
+          bar.style.width = displayPct + '%';
+          pct.textContent = displayPct + '%';
           document.getElementById('prog-speed').textContent = d.speed || '';
           document.getElementById('prog-eta').textContent = d.eta ? 'ETA ' + d.eta : '';
+
           if (d.status === 'processing') {
             document.getElementById('status-msg').innerHTML =
               '<span class="spinner"></span>Processing / merging…';
@@ -438,12 +499,14 @@
           pct.textContent = '100%';
           document.getElementById('prog-speed').textContent = '';
           document.getElementById('prog-eta').textContent = '';
+          trackInfo.textContent = '';
           showStatus('done', 'Download complete!');
           btn.disabled = false;
           btn.textContent = 'Download';
           loadFiles();
         } else if (d.status === 'error') {
           clearInterval(pollTimer);
+          trackInfo.textContent = '';
           showStatus('error', 'Error: ' + (d.message || 'Unknown'));
           btn.disabled = false;
           btn.textContent = 'Download';
@@ -466,16 +529,25 @@
       ul.innerHTML = '<li class="empty">No files yet</li>';
       return;
     }
-    ul.innerHTML = files.map(f => `
-      <li>
-        <span class="fname" title="${f.name}">${f.name}</span>
-        <span class="fsize">${f.size} MB</span>
-        <a href="/downloads/${encodeURIComponent(f.name)}">Save</a>
-      </li>
-    `).join('');
+    ul.innerHTML = files.map(f => {
+      const parts = f.name.split('/');
+      let displayName;
+      if (parts.length > 1) {
+        // file inside a playlist folder
+        displayName = `<span class="folder-part">${parts.slice(0, -1).join('/')} / </span>${parts[parts.length - 1]}`;
+      } else {
+        displayName = f.name;
+      }
+      return `
+        <li>
+          <span class="fname" title="${f.name}">${displayName}</span>
+          <span class="fsize">${f.size} MB</span>
+          <a href="/downloads/${encodeURIComponent(f.name).replace(/%2F/g, '/')}">Save</a>
+        </li>
+      `;
+    }).join('');
   }
 
-  // allow pressing Enter in URL field
   document.getElementById('url-input').addEventListener('keydown', e => {
     if (e.key === 'Enter') fetchInfo();
   });

@@ -18,8 +18,8 @@ if not exist ".venv" (
 call .venv\Scripts\activate.bat
 
 echo  [SETUP] Checking dependencies...
-pip install -q --upgrade pip
-pip install -q -r requirements.txt
+python -m pip install -q --upgrade pip 2>nul
+python -m pip install -q -r requirements.txt 2>nul
 
 echo.
 echo  [OK] All set! Opening AssetFlow...
