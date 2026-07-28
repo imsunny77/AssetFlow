@@ -1,5 +1,7 @@
 # Credentials & secrets
 .env
+.session-*
+.instagram_sessions/
 
 # Python virtual environment
 .venv/

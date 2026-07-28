@@ -1,19 +1,23 @@
 import os
 import threading
 import re
-import time
 from pathlib import Path
 from flask import Flask, render_template, request, jsonify, send_from_directory
 import yt_dlp
 
 try:
     import instaloader as _instaloader
-    import requests as _requests
     _INSTALOADER = True
 except ImportError:
     _INSTALOADER = False
 
+from dotenv import dotenv_values
+
 app = Flask(__name__)
+
+APP_DIR = Path(__file__).resolve().parent
+INSTA_ENV = dotenv_values(APP_DIR / ".env")
+INSTA_SESSION_DIR = APP_DIR / ".instagram_sessions"
 
 FFMPEG_DIR = os.environ.get("ASSETFLOW_FFMPEG_DIR", r"C:\ffmpeg\bin")
 if os.path.isdir(FFMPEG_DIR):
@@ -198,8 +202,73 @@ def instagram():
     return render_template("instagram.html", active="instagram")
 
 
-def _do_insta_images(dl_id, url):
-    """Download images from an Instagram post using instaloader (mirrors reference implementation)."""
+def _insta_username_configured():
+    return INSTA_ENV.get("username")
+
+
+@app.route("/instagram/auth-status")
+def insta_auth_status():
+    username = _insta_username_configured()
+    if not username:
+        return jsonify({"configured": False})
+    session_file = INSTA_SESSION_DIR / f".session-{username}"
+    return jsonify({"configured": True, "username": username, "session_cached": session_file.exists()})
+
+
+def _insta_loader():
+    """Build an Instaloader instance, logging in from .env credentials when available
+    (needed for private profiles/posts). Sessions are cached to disk so login only
+    hits the network once. Returns (loader, login_error) — login_error is set (but
+    login is not fatal) so callers can surface it if a later anonymous request fails."""
+    loader = _instaloader.Instaloader(
+        dirname_pattern=str(INSTA_DIR),
+        filename_pattern="{profile}_{date_utc}_{shortcode}",
+        download_videos=True,
+        download_video_thumbnails=False,
+        download_comments=False,
+        download_geotags=False,
+        save_metadata=False,
+        compress_json=False,
+        post_metadata_txt_pattern="",
+    )
+    username = INSTA_ENV.get("username")
+    password = INSTA_ENV.get("password")
+    if not username:
+        return loader, None
+
+    INSTA_SESSION_DIR.mkdir(exist_ok=True)
+    session_file = INSTA_SESSION_DIR / f".session-{username}"
+    try:
+        loader.load_session_from_file(username, str(session_file))
+        return loader, None
+    except FileNotFoundError:
+        pass
+
+    if not password:
+        return loader, None
+
+    try:
+        loader.login(username, password)
+        loader.save_session_to_file(str(session_file))
+        return loader, None
+    except Exception as e:
+        # Login can fail (checkpoint/2FA challenge, wrong password, rate limit).
+        # Fall back to an anonymous context so public content still works.
+        return loader, str(e)
+
+
+def _insta_error_message(e, login_error):
+    msg = str(e)
+    if login_error:
+        return f"{msg} (also, login failed: {login_error})"
+    if "login" in msg.lower() or "private" in msg.lower():
+        msg += " — add your Instagram credentials to .env to access private content"
+    return msg
+
+
+def _do_insta_post(dl_id, url):
+    """Download a post/reel (photos, carousels, and videos) via instaloader."""
+    login_error = None
     try:
         if not _INSTALOADER:
             progress_store[dl_id] = {"status": "error", "percent": 0,
@@ -215,45 +284,48 @@ def _do_insta_images(dl_id, url):
             return
 
         shortcode = m.group(1)
-        loader = _instaloader.Instaloader(
-            download_videos=False,
-            download_video_thumbnails=False,
-            download_comments=False,
-            download_geotags=False,
-            save_metadata=False,
-            compress_json=False,
-            post_metadata_txt_pattern="",
-        )
+        loader, login_error = _insta_loader()
         post = _instaloader.Post.from_shortcode(loader.context, shortcode)
 
-        nodes = list(post.get_sidecar_nodes()) if post.typename == "GraphSidecar" else [post]
-        image_nodes = [n for n in nodes if not n.is_video]
-        total = len(image_nodes)
-
-        saved = 0
-        for i, node in enumerate(image_nodes):
-            progress_store[dl_id] = {
-                "status": "downloading",
-                "percent": round(i / total * 100) if total else 0,
-                "speed": f"{saved}/{total} images",
-                "eta": "—",
-            }
-            img_url = node.display_url
-            low = img_url.lower()
-            ext = "png" if ".png" in low else "webp" if ".webp" in low else "jpg"
-            fname = f"{post.owner_username}_{shortcode}_{i + 1}.{ext}"
-            fpath = os.path.join(INSTA_DIR, fname)
-            resp = _requests.get(img_url, timeout=30)
-            resp.raise_for_status()
-            with open(fpath, "wb") as f:
-                f.write(resp.content)
-            mtime = time.mktime(post.date_utc.timetuple())
-            os.utime(fpath, (mtime, mtime))
-            saved += 1
+        progress_store[dl_id] = {"status": "downloading", "percent": 50, "speed": "—", "eta": "—"}
+        loader.download_post(post, target=post.owner_username)
 
         progress_store[dl_id] = {"status": "done", "percent": 100, "speed": "—", "eta": "—"}
     except Exception as e:
-        progress_store[dl_id] = {"status": "error", "percent": 0, "message": str(e)}
+        progress_store[dl_id] = {"status": "error", "percent": 0, "message": _insta_error_message(e, login_error)}
+
+
+def _do_insta_profile(dl_id, username, max_posts):
+    """Batch-download all (or the newest N) posts from a profile."""
+    login_error = None
+    try:
+        if not _INSTALOADER:
+            progress_store[dl_id] = {"status": "error", "percent": 0,
+                                     "message": "instaloader not installed — run: pip install instaloader"}
+            return
+
+        progress_store[dl_id] = {"status": "starting", "percent": 0, "speed": "—", "eta": "—"}
+
+        loader, login_error = _insta_loader()
+        profile = _instaloader.Profile.from_username(loader.context, username)
+        total = min(profile.mediacount, max_posts) if max_posts else profile.mediacount
+
+        count = 0
+        for post in profile.get_posts():
+            loader.download_post(post, target=username)
+            count += 1
+            progress_store[dl_id] = {
+                "status": "downloading",
+                "percent": round(count / total * 100) if total else 0,
+                "speed": f"{count}/{total or '?'} posts",
+                "eta": "—",
+            }
+            if max_posts and count >= max_posts:
+                break
+
+        progress_store[dl_id] = {"status": "done", "percent": 100, "speed": f"{count} posts", "eta": "—"}
+    except Exception as e:
+        progress_store[dl_id] = {"status": "error", "percent": 0, "message": _insta_error_message(e, login_error)}
 
 
 @app.route("/instagram/download", methods=["POST"])
@@ -265,10 +337,26 @@ def insta_download():
         return jsonify({"error": "No URL"}), 400
     ids = []
     for url in urls:
-        dl_id = sanitize_id(url + "images")
-        threading.Thread(target=_do_insta_images, args=(dl_id, url), daemon=True).start()
+        dl_id = sanitize_id(url + "post")
+        threading.Thread(target=_do_insta_post, args=(dl_id, url), daemon=True).start()
         ids.append(dl_id)
     return jsonify({"ids": ids})
+
+
+@app.route("/instagram/download_profile", methods=["POST"])
+def insta_download_profile():
+    data = request.get_json(silent=True) or {}
+    username = (data.get("username") or "").strip().lstrip("@")
+    if not username:
+        return jsonify({"error": "No username"}), 400
+    max_posts = data.get("max_posts")
+    try:
+        max_posts = int(max_posts) if max_posts else None
+    except (TypeError, ValueError):
+        max_posts = None
+    dl_id = sanitize_id(username + "profile" + str(max_posts))
+    threading.Thread(target=_do_insta_profile, args=(dl_id, username, max_posts), daemon=True).start()
+    return jsonify({"id": dl_id, "username": username})
 
 
 # ── Shared ────────────────────────────────────────────────────────────────────

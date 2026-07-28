@@ -11,18 +11,38 @@
 
 {% block content %}
 <div class="page-header">
-  <h1>Instagram Images</h1>
-  <p>Download photos &amp; carousels from public posts</p>
+  <h1>Instagram</h1>
+  <p>Download photos, carousels &amp; reels from posts or entire profiles</p>
 </div>
 
 <div class="card">
+  <div id="auth-banner" class="insta-auth-banner" style="display:none;">
+    <span class="auth-icon">🔒</span>
+    <span id="auth-banner-text"></span>
+  </div>
+</div>
+
+<div class="card">
+  <div class="section-title">Posts &amp; Reels</div>
   <div class="url-row url-row--multi">
-    <textarea id="url-input" rows="3" placeholder="Paste one or more Instagram post URLs, one per line…"></textarea>
+    <textarea id="url-input" rows="3" placeholder="Paste one or more Instagram post/reel URLs, one per line…"></textarea>
     <button id="dl-btn" onclick="startDownload()">Download</button>
   </div>
   <div class="hint">Multiple URLs supported · one per line · Ctrl+Enter to start</div>
 
   <div id="progress-list" style="display:none;margin-top:16px;"></div>
+</div>
+
+<div class="card">
+  <div class="section-title">Whole Profile</div>
+  <div class="url-row">
+    <input id="profile-input" type="text" placeholder="Username, e.g. natgeo" />
+    <input id="profile-max" type="number" min="1" placeholder="Max posts (blank = all)" style="max-width:180px;" />
+    <button id="profile-btn" onclick="startProfileDownload()">Download</button>
+  </div>
+  <div class="hint">Downloads every post from the profile's feed (or the newest N if a max is set)</div>
+
+  <div id="profile-progress-list" style="display:none;margin-top:16px;"></div>
 </div>
 
 <div class="card">
@@ -62,8 +82,8 @@ async function startDownload() {
     const data = await res.json();
     if (data.error) { alert('Error: ' + data.error); btn.disabled = false; btn.textContent = 'Download'; return; }
 
-    renderProgressList(urls, data.ids);
-    data.ids.forEach((id, i) => pollItemProgress(id, urls[i], btn, data.ids.length));
+    renderProgressList('progress-list', urls, data.ids);
+    data.ids.forEach(id => pollItemProgress(id, btn));
   } catch (e) {
     alert('Failed to start: ' + e);
     btn.disabled = false;
@@ -71,13 +91,41 @@ async function startDownload() {
   }
 }
 
-function renderProgressList(urls, ids) {
-  const list = document.getElementById('progress-list');
-  list.innerHTML = urls.map((url, i) => {
+async function startProfileDownload() {
+  const usernameInput = document.getElementById('profile-input');
+  const username = usernameInput.value.trim().replace(/^@/, '');
+  if (!username) { alert('Enter a username.'); return; }
+  const maxPosts = document.getElementById('profile-max').value.trim();
+
+  const btn = document.getElementById('profile-btn');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span>Starting…';
+
+  try {
+    const res = await fetch('/instagram/download_profile', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, max_posts: maxPosts || null })
+    });
+    const data = await res.json();
+    if (data.error) { alert('Error: ' + data.error); btn.disabled = false; btn.textContent = 'Download'; return; }
+
+    renderProgressList('profile-progress-list', ['@' + username], [data.id]);
+    pollItemProgress(data.id, btn);
+  } catch (e) {
+    alert('Failed to start: ' + e);
+    btn.disabled = false;
+    btn.textContent = 'Download';
+  }
+}
+
+function renderProgressList(containerId, labels, ids) {
+  const list = document.getElementById(containerId);
+  list.innerHTML = labels.map((label, i) => {
     const id = ids[i];
-    const label = url.length > 60 ? url.slice(0, 57) + '…' : url;
+    const shortLabel = label.length > 60 ? label.slice(0, 57) + '…' : label;
     return `<div class="prog-item" id="pi-${id}">
-      <div class="prog-item-label">${escHtml(label)}</div>
+      <div class="prog-item-label">${escHtml(shortLabel)}</div>
       <div class="prog-bar-bg"><div class="prog-bar" id="pb-${id}" style="width:0%"></div></div>
       <div class="prog-info">
         <span id="pp-${id}">0%</span>
@@ -89,7 +137,7 @@ function renderProgressList(urls, ids) {
   list.style.display = '';
 }
 
-function pollItemProgress(id, url, btn, total) {
+function pollItemProgress(id, btn) {
   pollTimers[id] = setInterval(async () => {
     try {
       const d = await (await fetch('/progress/' + id)).json();
@@ -154,5 +202,22 @@ document.getElementById('url-input').addEventListener('keydown', e => {
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) startDownload();
 });
 
+async function loadAuthStatus() {
+  try {
+    const s = await (await fetch('/instagram/auth-status')).json();
+    const banner = document.getElementById('auth-banner');
+    const text = document.getElementById('auth-banner-text');
+    banner.style.display = '';
+    if (s.configured) {
+      banner.classList.add('auth-banner--ok');
+      text.textContent = `Logged in as @${s.username}` + (s.session_cached ? '' : ' (will authenticate on first download)') + ' — private profiles & posts are accessible.';
+    } else {
+      banner.classList.remove('auth-banner--ok');
+      text.textContent = 'No Instagram login configured — only public posts/profiles work. Add username= and password= to .env to enable private content.';
+    }
+  } catch (_) {}
+}
+
 loadFiles();
+loadAuthStatus();
 {% endblock %}

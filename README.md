@@ -5,7 +5,7 @@ A local web app for downloading media from YouTube and Instagram. Runs on `local
 ## Features
 
 - **YouTube** — download video (up to 4K) or extract audio as MP3 320kbps
-- **Instagram** — download photos and carousels from public posts (no login needed)
+- **Instagram** — download photos, carousels, and reels/videos from posts, or batch-download an entire profile. Public content needs no login; add credentials to `.env` for private profiles/posts.
 
 ## Requirements
 
@@ -50,9 +50,22 @@ Opens `http://localhost:5750` automatically.
 
 ### Instagram
 
-Paste one or more public post URLs (one per line) and click **Download**. No login required.
+**Posts & Reels** — paste one or more post/reel URLs (one per line) and click **Download**. Supports single photos, carousels, and videos.
 
-Supports single photos and carousel posts. Files are saved as `{username}_{shortcode}_{n}.jpg`.
+**Whole Profile** — enter a username (optionally cap the number of posts) and click **Download** to batch-download their entire feed.
+
+Files are saved as `{username}_{date}_{shortcode}.{ext}`.
+
+#### Private content
+
+Public posts/profiles need no login. To access private profiles or your own private/saved content, add your Instagram credentials to `.env` in the project root:
+
+```
+username=your_ig_username
+password=your_ig_password
+```
+
+The app logs in on first use and caches the session under `.instagram_sessions/` (gitignored) so it won't need to log in again. If Instagram challenges the login with a checkpoint (common for new logins), the error message includes a URL — open it in a browser, complete the verification, then retry.
 
 ## Downloads folder
 
@@ -82,7 +95,8 @@ set ASSETFLOW_DOWNLOAD_DIR=D:\MyDownloads
 | Package | Purpose |
 |---|---|
 | `flask` | Web server |
-| `yt-dlp` | YouTube downloads + Instagram video/audio |
-| `instaloader` | Instagram image and carousel downloads |
-| `requests` | HTTP client for image downloads |
+| `yt-dlp` | YouTube downloads |
+| `instaloader` | Instagram photo/video/carousel/profile downloads |
+| `requests` | HTTP client (used by instaloader) |
+| `python-dotenv` | Reads Instagram credentials from `.env` |
 | FFmpeg (system) | Audio extraction, video merging |
