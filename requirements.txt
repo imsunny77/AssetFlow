@@ -1,5 +1,7 @@
 flask>=3.0
 yt-dlp>=2024.1.1
 instaloader>=4.10
+browser_cookie3>=0.19   # enables instagram_browser=chrome/edge/firefox session import
+gallery-dl>=1.32.19   # <1.32.19 hits Instagram "useragent mismatch" (400) bot check
 requests>=2.31
 python-dotenv>=1.0

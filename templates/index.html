@@ -53,6 +53,7 @@
   .svc-card:hover { transform: translateY(-3px); box-shadow: 0 12px 40px rgba(0,0,0,0.5); }
   .svc-card.yt:hover  { border-color: #ff4444; }
   .svc-card.ig:hover  { border-color: #c13584; }
+  .svc-card.tw:hover  { border-color: #1d9bf0; }
 
   .svc-icon {
     width: 46px; height: 46px;
@@ -63,6 +64,7 @@
   }
   .svc-card.yt .svc-icon { background: linear-gradient(135deg, #ff4444, #ff9800); }
   .svc-card.ig .svc-icon { background: linear-gradient(135deg, #833ab4, #fd1d1d, #fcb045); }
+  .svc-card.tw .svc-icon { background: linear-gradient(135deg, #000000, #1d9bf0); }
   .svc-icon svg { width: 24px; height: 24px; fill: #fff; }
 
   .svc-name {
@@ -71,6 +73,7 @@
   }
   .svc-card.yt .svc-name { background: linear-gradient(135deg, #ff4444, #ff9800); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
   .svc-card.ig .svc-name { background: linear-gradient(135deg, #833ab4, #fd1d1d, #fcb045); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
+  .svc-card.tw .svc-name { background: linear-gradient(135deg, #1d9bf0, #8ecdf7); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
 
   .svc-desc { font-size: 0.82rem; color: var(--muted); line-height: 1.55; }
 
@@ -107,6 +110,15 @@
     </div>
     <div class="svc-name">Instagram</div>
     <div class="svc-desc">Download photos and carousels from public Instagram posts.</div>
+    <div class="svc-cta">Open service →</div>
+  </a>
+
+  <a class="svc-card tw" href="/twitter">
+    <div class="svc-icon">
+      <svg viewBox="0 0 24 24"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
+    </div>
+    <div class="svc-name">Twitter</div>
+    <div class="svc-desc">Download photos &amp; videos from tweets — or all your liked media with login.</div>
     <div class="svc-cta">Open service →</div>
   </a>
 </div>

@@ -208,12 +208,30 @@ async function loadAuthStatus() {
     const banner = document.getElementById('auth-banner');
     const text = document.getElementById('auth-banner-text');
     banner.style.display = '';
-    if (s.configured) {
+    if (!s.configured) {
+      banner.classList.remove('auth-banner--ok');
+      text.textContent = 'No Instagram login configured — only public posts/profiles work. Add instagram_browser=chrome (or edge/firefox) to .env to reuse your browser login.';
+      return;
+    }
+
+    const via = s.browser ? ` via ${s.browser}` : '';
+    if (s.session_active) {
+      // A live session was found in the browser/cookie store.
+      banner.classList.add('auth-banner--ok');
+      if (s.session_username) {
+        text.textContent = `Logged in as @${s.session_username}${via} — private profiles & posts are accessible.`;
+      } else {
+        const account = s.username ? `@${s.username}` : 'your Instagram account';
+        text.textContent = `Session active${via} for ${account} (handle unconfirmed) — private profiles & posts are accessible.`;
+      }
+    } else if (s.browser) {
+      // Configured to use the browser, but no live session is readable there.
+      banner.classList.remove('auth-banner--ok');
+      text.textContent = `No active Instagram session found in ${s.browser}. Log into Instagram in ${s.browser}, then reload — private posts need a live login.`;
+    } else {
+      // Username/password login (no browser cookies to read a live session from).
       banner.classList.add('auth-banner--ok');
       text.textContent = `Logged in as @${s.username}` + (s.session_cached ? '' : ' (will authenticate on first download)') + ' — private profiles & posts are accessible.';
-    } else {
-      banner.classList.remove('auth-banner--ok');
-      text.textContent = 'No Instagram login configured — only public posts/profiles work. Add username= and password= to .env to enable private content.';
     }
   } catch (_) {}
 }

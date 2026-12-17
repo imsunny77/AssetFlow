@@ -13,6 +13,7 @@ __pycache__/
 *.log
 server.out.log
 server.err.log
+logs/
 
 # OS
 Thumbs.db

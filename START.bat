@@ -26,6 +26,7 @@ echo  [OK] All set! Opening AssetFlow...
 echo  [INFO] Running at http://localhost:5750
 echo  [INFO] Services: YouTube  /youtube
 echo  [INFO]           Instagram /instagram
+echo  [INFO]           Twitter   /twitter
 echo  [INFO] Close this window to stop.
 echo.
 
